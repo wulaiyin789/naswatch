@@ -1,0 +1,21 @@
+{
+  "name": "nas-watch",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "test": "node test_risk.mjs && node test_ui.cjs && node test_live.cjs"
+  },
+  "dependencies": {
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "lucide-react": "0.577.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.3",
+    "tailwindcss": "4.3.3",
+    "vite": "8.2.4",
+    "jsdom": "29.1.1"
+  }
+}

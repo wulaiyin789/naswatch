@@ -1,0 +1,44 @@
+# Synology Container Manager > Project > Create (path: /docker/nas-vuln-watch)
+services:
+  nas-vuln-watch:
+    build: .
+    container_name: nas-vuln-watch
+    restart: unless-stopped
+    user: "${NAS_USER:-1026:100}"            # your DSM user's uid:gid (verify numeric IDs with id)
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    tmpfs: ["/tmp"]
+    # no ports: nothing is exposed. Reports are files in ./data
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: Australia/Brisbane
+      INTERVAL_HOURS: "${INTERVAL_HOURS:-6}"
+      DAYS: "90"
+      DSM_VERSION: "${DSM_VERSION:-7.2.1}"
+      WEBHOOK_TYPE: "ntfy"       # ntfy | discord | generic
+      WEBHOOK_URL: "${WEBHOOK_URL:-}"
+      NVD_API_KEY: "${NVD_API_KEY:-}"
+  dashboard:
+    build: .
+    entrypoint: ["python", "/app/api.py"]
+    restart: unless-stopped
+    user: "${NAS_USER:-1026:100}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    pids_limit: 48
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ./data:/data:ro
+      - ./telemetry:/telemetry:ro
+    environment:
+      BIND: "0.0.0.0"
+      DEVICE_FILE: /telemetry/device.txt
+      DASHBOARD_TOKEN: "${DASHBOARD_TOKEN:-}"
+      DSM_VERSION: "${DSM_VERSION:-7.2.1}"
+      INTERVAL_HOURS: "${INTERVAL_HOURS:-6}"
