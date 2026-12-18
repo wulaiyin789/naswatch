@@ -47,3 +47,13 @@ Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on that Mac and enter the da
 ## Developers
 
 React + Tailwind CSS + Vite, Python standard library backend. Production assets are in dist. With Node 22.12+ run `npm install`, `npm run build` and `npm test`. The standalone preview is a frozen demonstration. Its interaction test uses that file. The login and manual build test uses dist and a mocked API. Run `python3 -m unittest -v` with Python 3.10+. The sample report is never copied into the image. Running `python3 api.py` outside Docker requires DASHBOARD_TOKEN in the environment. No .env is read directly by Python.
+
+## .env.example
+```.env
+NAS_USER=1026:100
+DSM_VERSION=
+INTERVAL_HOURS=6
+DASHBOARD_TOKEN=
+WEBHOOK_URL=
+NVD_API_KEY=
+```
