@@ -4,6 +4,9 @@ Open **NASwatch-preview.html** locally to explore the dashboard without credenti
 
 直接開啟 **NASwatch-preview.html** 即可試用。預覽使用七筆公開漏洞資料及模擬裝置數據，並不代表你的 NAS 狀態。請安裝正式版以檢查實際資料。
 
+## Preview
+![Preview](./public/img/preview.png)
+
 ## Install on DSM
 
 1. Back up the existing project. Stop the old watcher before replacing its files. Extract this archive into a separate folder first. Copy the contents to /volume1/docker/nas-vuln-watch, adjusting the volume if necessary. Preserve the old data and .env, including state.json. Include dist, .dockerignore, data and telemetry. The prebuilt React/Tailwind interface needs no Node installation on the NAS.
