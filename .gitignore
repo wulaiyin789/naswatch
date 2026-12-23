@@ -1,0 +1,7 @@
+node_modules/
+__pycache__/
+.env
+history/
+.DS_Store
+data/*.json
+telemetry/*.txt

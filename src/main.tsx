@@ -1,3 +1,4 @@
+import { Containers } from "./components/Containers";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -25,30 +26,35 @@ import {
   Database,
   LockKeyhole,
   ChevronDown,
+  ChevronUp,
   LogOut,
   ExternalLink,
 } from "lucide-react";
-import { assess, linked } from "./risk";
+import { History } from "./components/History";
+import type { Snapshot, Device, Finding, Advisory, Rule } from "./types";
+import { Boxes, PanelLeft, type LucideIcon } from "lucide-react";
+import { assess, linked, packageEvidence } from "./risk";
 import "./style.css";
 const demo = window.__sample;
-const save = (k, v) => {
+const save = (k: string, v: unknown) => {
   try {
     localStorage.setItem(k, JSON.stringify(v));
   } catch {}
 };
-const read = (k, f) => {
+const read = <T,>(k: string, f: T): T => {
   try {
-    return JSON.parse(localStorage.getItem(k)) ?? f;
+    return JSON.parse(localStorage.getItem(k) ?? "null") ?? f;
   } catch {
     return f;
   }
 };
-const pct = (v) => (v == null ? "—" : (100 * v).toFixed(2) + "%");
-const gb = (v) =>
+const pct = (v: number | null) =>
+  v == null ? "—" : (100 * v).toFixed(2) + "%";
+const gb = (v: number) =>
   v > 1073741824
     ? (v / 1073741824).toFixed(1) + " TiB"
     : (v / 1048576).toFixed(1) + " GiB";
-const link = (s) =>
+const link = (s: string) =>
   /^https:\/\/www\.synology\.com\/[\w/-]+$/.test(s) ? s : undefined;
 const colors = ["#ff697b", "#ffab56", "#ecce61", "#8294b5"];
 function Nas() {
@@ -125,7 +131,15 @@ function Nas() {
     </svg>
   );
 }
-function Ring({ counts, total, label }) {
+function Ring({
+  counts,
+  total,
+  label,
+}: {
+  counts: number[];
+  total: number;
+  label: string;
+}) {
   let offset = 0;
   return (
     <div className="ring">
@@ -170,28 +184,40 @@ function Ring({ counts, total, label }) {
 }
 function App() {
   const [zh, lang] = useState(read("zh", false)),
-    [dark, theme] = useState(read("dark", true)),
+    [mode, theme] = useState(
+      read<string>("theme", read("dark", true) ? "dark" : "light"),
+    ),
+    [compact, collapse] = useState(read("compact", false)),
+    [system, preferDark] = useState(
+      window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true,
+    ),
     [page, go] = useState(0),
-    [data, set] = useState(demo),
+    [data, set] = useState<Snapshot | null | undefined>(demo),
     [err, error] = useState(""),
     [busy, load] = useState(false),
     [filter, setFilter] = useState("all"),
     [q, query] = useState(""),
-    [sel, select] = useState(null),
-    [sort, order] = useState("priority"),
-    [rules, change] = useState(read(demo ? "demoRules" : "rules", [])),
+    [sel, select] = useState<Finding | null>(null),
+    [sort, order] = useState<"priority" | "cvss" | "epss" | "published">(
+      "published",
+    ),
+    [oldestFirst, setOldestFirst] = useState(false),
+    [rules, change] = useState(read<Rule[]>(demo ? "demoRules" : "rules", [])),
     [searchPkg, findPkg] = useState(""),
     [notice, say] = useState(""),
     [limit, more] = useState(20);
-  const t = (a, b) => (zh ? b : a);
-  const pages = [
+  const dark =
+    mode === "dark" || mode === "black" || (mode === "system" && system);
+  const t = (a: string, b: string) => (zh ? b : a);
+  const pages: [LucideIcon, string][] = [
     [LayoutDashboard, t("Overview", "總覽")],
     [Bug, t("Vulnerabilities", "漏洞")],
-    [Server, t("Device", "裝置")],
+    [Server, t("Device health", "裝置健康")],
     [Network, t("Exposure", "對外曝露")],
     [Database, t("Sources", "資料來源")],
+    [Boxes, t("Containers", "容器")],
   ];
-  const labels = {
+  const labels: Record<string, string> = {
     below: t("Below fix", "低於修補版本"),
     meets: t("Meets build", "已達版本要求"),
     unknown: t("Check build", "核對版本"),
@@ -203,10 +229,10 @@ function App() {
     t("High", "高風險"),
     t("Other", "其他"),
   ];
-  const status = (type) => (
+  const status = (type: string) => (
     <span className={"badge " + type}>{labels[type]}</span>
   );
-  const date = (v) =>
+  const date = (v?: string | number) =>
     v
       ? new Date(v).toLocaleString(zh ? "zh-TW" : "en-AU", {
           day: "numeric",
@@ -216,7 +242,7 @@ function App() {
           hour12: false,
         })
       : "—";
-  const flash = (s) => {
+  const flash = (s: string) => {
     say(s);
     setTimeout(() => say(""), 3000);
   };
@@ -259,30 +285,64 @@ function App() {
     return () => clearInterval(id);
   }, []);
   useEffect(() => {
-    document.documentElement.className = dark ? "dark" : "";
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const sync = () => preferDark(!!media?.matches);
+    media?.addEventListener("change", sync);
+    return () => media?.removeEventListener("change", sync);
+  }, []);
+  useEffect(() => {
+    document.documentElement.className =
+      mode === "black" ? "dark black" : dark ? "dark" : "";
     document.documentElement.lang = zh ? "zh-Hant" : "en";
-    save("dark", dark);
+    save("theme", mode);
+    save("compact", compact);
     save("zh", zh);
-  }, [zh, dark]);
+  }, [zh, dark, mode, compact]);
   useEffect(() => {
     if (sel) {
-      const el = document.querySelector("dialog");
+      const el = document.querySelector("dialog")!;
       el.showModal();
       return () => el.close();
     }
   }, [sel]);
-  function nav(n, f = "all") {
+  function nav(n: number, f = "all") {
     go(n);
     query("");
     setFilter(f);
     more(20);
     window.scrollTo(0, 0);
   }
-  function saveRules(next) {
+  function searchFindings() {
+    nav(1);
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLInputElement>(".search input")?.focus(),
+    );
+  }
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if (
+        data &&
+        !sel &&
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "k"
+      ) {
+        e.preventDefault();
+        searchFindings();
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [data, sel]);
+  function saveRules(next: Rule[]) {
     change(next);
     save(demo ? "demoRules" : "rules", next);
   }
-  const [manual, manualSet] = useState(read("manualBuild", null));
+  const [manual, manualSet] = useState(
+    read<Pick<
+      Device,
+      "productversion" | "buildnumber" | "smallfixnumber"
+    > | null>("manualBuild", null),
+  );
   const auto = data?.device;
   const useManual =
     !demo &&
@@ -299,7 +359,32 @@ function App() {
     !demo &&
     r &&
     Date.now() - Date.parse(r.generated) > (data.interval + 1) * 3600000;
-  const check = (x) => assess(x, d, branch);
+  const assessments = new Map(rows.map((row) => [row, assess(row, d, branch)]));
+  const check = (x: Finding) => assessments.get(x) ?? assess(x, d, branch);
+  const evidence = new Map(
+    rows.map((row) => [row, packageEvidence(row, auto)]),
+  );
+  const packages = (row: Finding) =>
+    evidence.get(row) ?? packageEvidence(row, auto);
+  const below = (row: Finding) =>
+    check(row).status === "below" ||
+    packages(row).some((p) => p.status === "below");
+  const needsReview = (row: Finding) =>
+    !!old ||
+    !!stale ||
+    below(row) ||
+    check(row).status !== "meets" ||
+    packages(row).some((p) => p.status === "review");
+  const attention = rows.filter(needsReview);
+  const containers = auto?.containers;
+  const running = containers?.filter((c) => c.state === "running").length;
+  const selected =
+    sel &&
+    rows.find(
+      (row) =>
+        row.cve === sel.cve && JSON.stringify(row) === JSON.stringify(sel),
+    );
+
   const count = colors.map(
     (_, i) => rows.filter((x) => x.priority === "P" + i).length,
   );
@@ -308,6 +393,10 @@ function App() {
       (x) =>
         (filter === "all" ||
           filter === x.priority ||
+          (filter === "attention" && needsReview(x)) ||
+          (filter === "package" && packages(x).length > 0) ||
+          (filter === "packageBelow" &&
+            packages(x).some((p) => p.status === "below")) ||
           filter === check(x).status ||
           (filter === "urgent" && ["P0", "P1"].includes(x.priority))) &&
         [
@@ -315,17 +404,27 @@ function App() {
           x.description,
           x.vector,
           x.status,
-          ...(x.vendor || []).map((a) => a.link),
+          ...(x.vendor || []).flatMap((a) => [
+            a.link,
+            ...Object.keys(a.fixed_versions || {}),
+          ]),
         ]
           .join(" ")
           .toLowerCase()
           .includes(q.toLowerCase()),
     )
-    .sort((a, b) =>
-      sort === "priority"
-        ? a.priority.localeCompare(b.priority)
-        : (b[sort] ?? -1) - (a[sort] ?? -1),
-    );
+    .sort((a, b) => {
+      if (sort === "published") {
+        // The watcher supplies ISO calendar dates. Missing dates always go last.
+        if (!a.published || !b.published)
+          return Number(!!b.published) - Number(!!a.published);
+        return a.published.localeCompare(b.published) * (oldestFirst ? 1 : -1);
+      }
+      return sort === "priority"
+        ? a.priority.localeCompare(b.priority) ||
+            Number(below(b)) - Number(below(a))
+        : (b[sort] ?? -1) - (a[sort] ?? -1);
+    });
   const vol = d?.volumes?.[0],
     disk = vol?.total ? Math.round((vol.used / vol.total) * 100) : null;
   const uptime =
@@ -351,10 +450,29 @@ function App() {
       <button
         className="icon"
         aria-label={t("Change theme", "切換主題")}
-        onClick={() => theme(!dark)}
+        onClick={() => theme(dark ? "light" : "dark")}
       >
         {dark ? <Sun /> : <Moon />}
       </button>
+      <select
+        className="mode"
+        aria-label={t("Theme", "主題")}
+        value={mode}
+        onChange={(e) => theme(e.target.value)}
+      >
+        {["dark", "light", "black", "system"].map((m, i) => (
+          <option key={m} value={m}>
+            {
+              [
+                t("Midnight", "深藍"),
+                t("Light", "淺色"),
+                t("Black", "純黑"),
+                t("System", "系統"),
+              ][i]
+            }
+          </option>
+        ))}
+      </select>
       {!demo && data && (
         <button
           className="icon"
@@ -392,7 +510,11 @@ function App() {
               e.preventDefault();
               sessionStorage.setItem(
                 "token",
-                e.currentTarget.elements.namedItem("token").value,
+                (
+                  e.currentTarget.elements.namedItem(
+                    "token",
+                  ) as HTMLInputElement
+                ).value,
               );
               refresh();
             }}
@@ -432,7 +554,11 @@ function App() {
               ...data,
               manualBuild: useManual ? manual : null,
               rules,
-              filtered: displayed.map((x) => ({ cve: x.cve, ...check(x) })),
+              filtered: displayed.map((x) => ({
+                cve: x.cve,
+                ...check(x),
+                packages: packages(x),
+              })),
             },
             null,
             2,
@@ -445,7 +571,7 @@ function App() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
-  const metrics = [
+  const metrics: [LucideIcon, string, number | null | undefined][] = [
     [Cpu, "CPU", d?.cpu],
     [MemoryStick, t("Memory", "記憶體"), d?.memory],
     [HardDrive, t("Storage", "儲存空間"), disk],
@@ -497,7 +623,7 @@ function App() {
               <i
                 style={{
                   width: (n || 0) + "%",
-                  background: n > 89 ? colors[1] : undefined,
+                  background: (n ?? 0) > 89 ? colors[1] : undefined,
                 }}
               />
             </div>
@@ -506,7 +632,7 @@ function App() {
       </div>
     </section>
   );
-  const advisory = (a) => (
+  const advisory = (a: Advisory) => (
     <div key={a.link} className="advice">
       <a href={link(a.link)} target="_blank" rel="noreferrer">
         {a.title || a.link.split("/").pop()} <ExternalLink />
@@ -516,7 +642,7 @@ function App() {
         {a.mitigation || t("Check the advisory", "請參閱公告")}
       </p>
       {Object.entries(a.fixed_versions || {}).map(([k, v]) => (
-        <div className="fix" key={k}>
+        <div className="fix" key={String(k)}>
           <b>{k}</b>
           <span>{v}</span>
         </div>
@@ -525,18 +651,29 @@ function App() {
   );
   return (
     <>
-      <header>
+      <header className={compact ? "compact" : ""}>
         <div className="wrap">
           {logo}
+          <button
+            className="collapseNav"
+            aria-label={t("Toggle sidebar", "切換側欄")}
+            aria-expanded={!compact}
+            onClick={() => collapse(!compact)}
+          >
+            <PanelLeft />
+          </button>
           <nav>
             {pages.map(([Icon, s], i) => (
               <button
                 key={i}
+                title={s}
+                aria-label={s}
+                aria-current={page === i ? "page" : undefined}
                 className={page === i ? "active" : ""}
                 onClick={() => nav(i)}
               >
                 <Icon />
-                {s}
+                <span>{s}</span>
               </button>
             ))}
           </nav>
@@ -558,6 +695,8 @@ function App() {
                   )}
                 </span>
               )}
+              {t("Snapshot", "快照")}{" "}
+              {date(auto ? auto.timestamp * 1000 : undefined)} ·{" "}
               {t("Report", "報告")} {date(r?.generated)} ·{" "}
               {t(
                 "Every " + data.interval + "h",
@@ -566,6 +705,13 @@ function App() {
             </div>
           </div>
           <div className="flex gap-2">
+            <button
+              className="quick"
+              onClick={searchFindings}
+              aria-label={t("Search findings", "搜尋漏洞")}
+            >
+              <Search />⌘ K
+            </button>
             {!demo && (
               <button onClick={() => refresh(true)} disabled={busy}>
                 <RefreshCw className={busy ? "animate-spin" : ""} />
@@ -599,6 +745,76 @@ function App() {
             <button onClick={() => nav(4)}>{t("Details", "詳情")}</button>
           </div>
         )}
+        {page === 0 && (
+          <>
+            {r && (
+              <button className="attention" onClick={() => nav(1, "attention")}>
+                <div>
+                  <strong>
+                    {attention.length} {t("findings to review", "項待核對漏洞")}
+                  </strong>
+                  <small>
+                    {rows.filter(below).length}{" "}
+                    {t("below a fix threshold", "項低於修補版本")} ·{" "}
+                    {count[0] + count[1]}{" "}
+                    {t("urgent candidates overall", "項緊急候選漏洞")}
+                  </small>
+                </div>
+                <span>{t("Review", "核對")} →</span>
+              </button>
+            )}
+            <div className="summary">
+              {[
+                ...metrics.map(([Icon, label, value]) => ({
+                  Icon,
+                  label,
+                  value: value == null ? "—" : value + "%",
+                  pct: value,
+                  target: 2,
+                })),
+                {
+                  Icon: Boxes,
+                  label: t("Containers", "容器"),
+                  value: containers ? running + " / " + containers.length : "—",
+                  pct: containers?.length
+                    ? (100 * running!) / containers.length
+                    : null,
+                  target: 5,
+                },
+              ].map(({ Icon, label, value, pct, target }) => (
+                <button key={label} onClick={() => nav(target)}>
+                  <span>
+                    <Icon />
+                    {label}
+                  </span>
+                  <strong>{value}</strong>
+                  <div className="track">
+                    <i
+                      style={{
+                        width: (pct ?? 0) + "%",
+                        background:
+                          target === 5 && pct != null && pct < 100
+                            ? "var(--orange)"
+                            : undefined,
+                      }}
+                    />
+                  </div>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {(page === 0 || page === 2) && (
+          <History
+            revision={data}
+            demo={!!demo}
+            timestamp={auto?.timestamp}
+            volumes={auto?.volumes || []}
+            zh={zh}
+            t={t}
+          />
+        )}
+        {page === 5 && <Containers items={containers} t={t} />}
         {page === 0 && (
           <div className="cards">
             {device}
@@ -657,7 +873,9 @@ function App() {
           <section className="tablecard">
             <div className="tools">
               <h2>
-                {t("Vulnerability findings", "漏洞清單")}{" "}
+                {page === 0
+                  ? t("Review queue", "核對清單")
+                  : t("Vulnerability findings", "漏洞清單")}{" "}
                 <em>{displayed.length}</em>
               </h2>
               <div className="flex gap-2 flex-wrap">
@@ -677,6 +895,15 @@ function App() {
                 >
                   <option value="all">
                     {t("All priorities", "所有優先級")}
+                  </option>
+                  <option value="attention">
+                    {t("Needs review", "需要核對")}
+                  </option>
+                  <option value="package">
+                    {t("Package matches", "套件相符")}
+                  </option>
+                  <option value="packageBelow">
+                    {t("Package below fix", "套件低於修補版本")}
                   </option>
                   <option value="urgent">P0 + P1</option>
                   {priorities.map((s, i) => (
@@ -699,6 +926,7 @@ function App() {
                     {[
                       ["priority", t("Priority", "優先級")],
                       ["", t("Vulnerability", "漏洞編號")],
+                      ["published", t("Published", "發佈日期")],
                       ["cvss", "CVSS"],
                       ["epss", "EPSS"],
                       ["", "CISA KEV"],
@@ -706,11 +934,33 @@ function App() {
                       ["", t("Fixed build", "修補版本")],
                       ["", ""],
                     ].map(([k, v], i) => (
-                      <th key={i}>
+                      <th
+                        key={i}
+                        aria-sort={
+                          sort !== k
+                            ? undefined
+                            : k === "priority" || oldestFirst
+                              ? "ascending"
+                              : "descending"
+                        }
+                      >
                         {k ? (
-                          <button onClick={() => order(k)}>
+                          <button
+                            onClick={() => {
+                              setOldestFirst(
+                                k === "published" && sort === k && !oldestFirst,
+                              );
+                              order(k as typeof sort);
+                            }}
+                          >
                             {v}
-                            <ChevronDown className={sort === k ? "mint" : ""} />
+                            {sort === k && oldestFirst ? (
+                              <ChevronUp className="mint" />
+                            ) : (
+                              <ChevronDown
+                                className={sort === k ? "mint" : ""}
+                              />
+                            )}
                           </button>
                         ) : (
                           v
@@ -729,9 +979,15 @@ function App() {
                       </td>
                       <td>
                         <button className="cve">{x.cve}</button>
+                        {packages(x).map((p, i) => (
+                          <div key={i}>
+                            {p.name} {status(p.status)}
+                          </div>
+                        ))}
                       </td>
+                      <td>{x.published || "—"}</td>
                       <td>
-                        <b className={x.cvss >= 9 ? "red" : ""}>
+                        <b className={(x.cvss ?? 0) >= 9 ? "red" : ""}>
                           {x.cvss ?? "—"}
                         </b>
                       </td>
@@ -797,7 +1053,10 @@ function App() {
                 <h2>{t("System snapshot", "系統快照")}</h2>
                 <div className="kv">
                   {[
-                    [t("Collected", "收集時間"), date(d?.timestamp * 1000)],
+                    [
+                      t("Collected", "收集時間"),
+                      date(d?.timestamp ? d.timestamp * 1000 : undefined),
+                    ],
                     [
                       t("Installed memory", "已安裝記憶體"),
                       d?.ram ? gb(d.ram) : "—",
@@ -815,7 +1074,7 @@ function App() {
                       t("Check Storage Manager", "請檢查儲存空間管理員"),
                     ],
                   ].map(([k, v]) => (
-                    <div key={k}>
+                    <div key={String(k)}>
                       {k}
                       <b>{v}</b>
                     </div>
@@ -839,7 +1098,12 @@ function App() {
                     className="flex flex-wrap items-end gap-3"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      let f = e.target.elements;
+                      const f = e.currentTarget
+                        .elements as HTMLFormControlsCollection &
+                        Record<
+                          "release" | "build" | "update",
+                          HTMLInputElement
+                        >;
                       let obj = {
                         productversion: f.release.value,
                         buildnumber: Number(f.build.value),
@@ -927,8 +1191,8 @@ function App() {
               </div>
               <p>
                 {t(
-                  "Visible package versions only. Check package advisories separately.",
-                  "僅顯示可讀取的套件版本。請另外核對套件公告。",
+                  "Only exact package names with explicit fix thresholds are compared. Verify applicability with the vendor.",
+                  "僅比較名稱相符且有明確修補版本的套件，請核對廠商公告。",
                 )}
               </p>
               <div className="list">
@@ -937,7 +1201,7 @@ function App() {
                     k.toLowerCase().includes(searchPkg.toLowerCase()),
                   )
                   .map(([k, v]) => (
-                    <div key={k}>
+                    <div key={String(k)}>
                       {k}
                       <b>{v}</b>
                     </div>
@@ -961,7 +1225,7 @@ function App() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   let f = e.currentTarget,
-                    rule = Object.fromEntries(new FormData(f));
+                    rule = Object.fromEntries(new FormData(f)) as Rule;
                   if (
                     rules.some(
                       (x) =>
@@ -1111,7 +1375,7 @@ function App() {
               )}
               <div className="kv">
                 {["NVD", "CISA KEV", "FIRST EPSS", "Synology"].map((k) => (
-                  <div key={k}>
+                  <div key={String(k)}>
                     {k}
                     <b>
                       {!r
@@ -1187,12 +1451,56 @@ function App() {
                 ["DSM " + version, status(check(sel).status)],
                 [t("Fixed build", "修補版本"), check(sel).fixed || "—"],
               ].map(([k, v]) => (
-                <div key={k}>
+                <div key={String(k)}>
                   {k}
                   <b>{v}</b>
                 </div>
               ))}
             </div>
+            <div className="next">
+              <h3>{t("Next step", "下一步")}</h3>
+              {!selected
+                ? t(
+                    "Report changed. Reopen the finding.",
+                    "報告已更新，請重新開啟。",
+                  )
+                : old || stale
+                  ? t(
+                      "Refresh overdue data before relying on version checks.",
+                      "請先更新逾期資料。",
+                    )
+                  : below(sel)
+                    ? t(
+                        "Verify the affected service and plan the vendor update.",
+                        "核對受影響服務並安排廠商更新。",
+                      )
+                    : check(sel).status === "unknown"
+                      ? t(
+                          "Enter the full DSM build and update number in Device health.",
+                          "在裝置健康輸入完整 DSM 組建和更新編號。",
+                        )
+                      : t(
+                          "Verify branch, package and service applicability in the advisory.",
+                          "請核對公告中的分支、套件和服務。",
+                        )}
+            </div>
+            {packages(sel).map((p, i) => (
+              <div className="advice" key={i}>
+                <b>{p.name}</b> · {p.installed} → {p.fixed || "—"}{" "}
+                {status(p.status)}
+              </div>
+            ))}
+            <p>
+              {t(
+                "Forwarding rules matching local sockets",
+                "符合本機通訊埠的轉送規則",
+              )}{" "}
+              · {rules.filter((rule) => linked(rule, auto)).length} ·{" "}
+              {t(
+                "Device-wide only. Public access unverified.",
+                "僅供全機參考，未驗證公網連線。",
+              )}
+            </p>
             <p>{sel.vector}</p>
             <p>
               {t(
@@ -1215,4 +1523,4 @@ function App() {
     </>
   );
 }
-createRoot(document.querySelector("#root")).render(<App />);
+createRoot(document.querySelector("#root")!).render(<App />);

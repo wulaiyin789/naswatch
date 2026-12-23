@@ -1,0 +1,71 @@
+{
+  "device": {
+    "productversion": "7.2.1",
+    "buildnumber": 69057,
+    "smallfixnumber": 12,
+    "cpu": 18,
+    "memory": 43,
+    "ram": 8388608,
+    "uptime": 1980301,
+    "volumes": [
+      {
+        "name": "/volume1",
+        "total": 12884901888,
+        "used": 7988639170,
+        "free": 4896262718
+      }
+    ],
+    "timestamp": 1797574459,
+    "sockets": [
+      [
+        "tcp",
+        5001
+      ],
+      [
+        "tcp",
+        445
+      ],
+      [
+        "tcp",
+        443
+      ],
+      [
+        "udp",
+        5353
+      ]
+    ],
+    "packages": [
+      [
+        "ContainerManager",
+        "example"
+      ],
+      [
+        "SynologyPhotos",
+        "example"
+      ]
+    ],
+    "containers": [
+      {
+        "name": "dashboard",
+        "state": "running",
+        "cpu": "0.4%",
+        "memory": "48MiB",
+        "uptime": "Up 3 days"
+      },
+      {
+        "name": "watcher",
+        "state": "running",
+        "cpu": "0.1%",
+        "memory": "22MiB",
+        "uptime": "Up 3 days"
+      },
+      {
+        "name": "example",
+        "state": "exited"
+      }
+    ]
+  },
+  "interval": 6,
+  "errors": [],
+  "preview": true
+}

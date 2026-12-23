@@ -2,7 +2,14 @@
 
 import hmac, json, os, re
 from pathlib import Path
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import logging
+import sqlite3
+import threading
+import time
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+import metrics
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.getenv("DATA_DIR", ROOT / "data"))
@@ -16,18 +23,28 @@ def telemetry(path):
     if path.stat().st_size > 1024 * 1024:
         raise ValueError()
     d = dict(sockets=[], volumes=[], packages=[], read=[])
+    usage = {}
     for line in path.read_text().splitlines():
         k, _, v = line.partition("=")
         if k in (
             "timestamp",
-            "uptime",
+            "uptime", "rx", "tx",
             "cpu",
             "memory",
             "ram",
             "buildnumber",
             "smallfixnumber",
         ) and re.fullmatch(r"\d{1,13}", v):
-            d[k] = int(v)
+            if k not in ("cpu", "memory") or int(v) <= 100:
+                d[k] = int(v)
+        if k == "containers" and v == "ok":
+            d.setdefault("containers", [])
+        if k == "container" and re.fullmatch(r"[a-zA-Z0-9_.-]{1,128},[a-z]+(?:,[a-zA-Z0-9 ]{0,64})?", v):
+            name, state, *up = v.split(",")
+            d.setdefault("containers", []).append(dict(name=name, state=state, uptime=up[0] if up else ""))
+        if k == "usage" and re.fullmatch(r"[a-zA-Z0-9_.-]{1,128},[0-9.]+%,[0-9.]+[a-zA-Z]+", v):
+            name, cpu, memory = v.split(",")
+            usage[name] = dict(cpu=cpu, memory=memory)
         if k == "productversion" and re.fullmatch(r"\d+\.\d+(?:\.\d+)?", v):
             d[k] = v
         if k == "read" and v in ("tcp", "tcp6", "udp", "udp6"):
@@ -42,6 +59,8 @@ def telemetry(path):
             )
         if k == "package" and re.fullmatch(r"[\w.+-]+,[\w.+-]+", v):
             d["packages"].append(v.split(","))
+    for container in d.get("containers", []):
+        container.update(usage.get(container["name"], {}))
     if not d.get("timestamp"):
         raise ValueError()
     return d
@@ -82,55 +101,89 @@ def snapshot():
     )
 
 
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
+DB = Path(os.getenv("HISTORY_DIR", ROOT / "history")) / "metrics.sqlite3"
 
-    def do_GET(self):
-        path = self.path.split("?")[0]
-        if path == "/api/status":
-            if len(TOKEN) < 24 or not hmac.compare_digest(
-                self.headers.get("Authorization", "").encode(),
-                ("Bearer " + TOKEN).encode(),
-            ):
-                return self.send_error(401)
-            try:
-                payload = json.dumps(snapshot(), allow_nan=False).encode()
-            except Exception:
-                return self.send_error(503)
-            mime = "application/json"
-        elif path in ("/", "/index.html", "/ui.js", "/ui.css"):
-            name = path[1:] or "index.html"
-            payload = (ROOT / "dist" / name).read_bytes()
-            mime = {"html": "text/html", "js": "text/javascript", "css": "text/css"}[
-                name.split(".")[-1]
-            ]
-        else:
-            return self.send_error(404)
-        self.send_response(200)
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
+
+def recorder(stop):
+    while not stop.is_set():
+        try:
+            metrics.record(DB, telemetry(DEVICE))
+            app.state.history_failed = False
+        except (OSError, ValueError, sqlite3.Error):
+            app.state.history_failed = True
+            logging.warning("Cannot record history. Check telemetry and history permissions.")
+        stop.wait(60)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    stop = threading.Event()
+    worker = threading.Thread(target=recorder, args=(stop,), daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join(timeout=4)
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None,
+              openapi_url=None, redirect_slashes=False)
+
+
+@app.middleware("http")
+async def headers(request: Request, call_next):
+    if request.url.path.startswith("/api/") and (
+        len(TOKEN) < 24 or not TOKEN.isascii() or not hmac.compare_digest(
+            request.headers.get("authorization", "").encode(), ("Bearer " + TOKEN).encode()
         )
-        self.send_header("Content-Type", mime + "; charset=utf-8")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
+    ):
+        response = JSONResponse({"detail": "Unauthorized"}, status_code=401)
+    else:
+        response = await call_next(request)
+    response.headers.update({
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
+    })
+    return response
+
+
+@app.get("/api/status")
+def status():
+    try:
+        return JSONResponse(snapshot())
+    except (ValueError, OSError):
+        raise HTTPException(503, "Snapshot unavailable")
+
+
+@app.get("/api/history")
+def history(start: int, end: int):
+    if not 0 <= start < end <= int(time.time()) + 300 or end - start > 366 * metrics.DAY:
+        raise HTTPException(422, "Invalid range")
+    try:
+        return {**metrics.series(DB, start, end),
+                "failed": getattr(app.state, "history_failed", False)}
+    except (OSError, sqlite3.Error):
+        raise HTTPException(503, "History unavailable")
+
+
+@app.get("/")
+def index():
+    return FileResponse(ROOT / "dist/index.html")
+
+
+@app.get("/{name}")
+def asset(name: str):
+    if name not in ("index.html", "ui.css", "ui.js"):
+        raise HTTPException(404)
+    return FileResponse(ROOT / "dist" / name)
 
 
 if __name__ == "__main__":
+    import uvicorn
     if len(TOKEN) < 24 or not TOKEN.isascii():
-        raise SystemExit(
-            "Set an ASCII DASHBOARD_TOKEN of at least 24 characters in .env"
-        )
-
-    class Server(ThreadingHTTPServer):
-        def get_request(self):
-            conn, addr = super().get_request()
-            conn.settimeout(10)
-            return conn, addr
-
-    Server((os.getenv("BIND", "127.0.0.1"), 8787), Handler).serve_forever()
+        raise SystemExit("Set an ASCII DASHBOARD_TOKEN of at least 24 characters in .env")
+    uvicorn.run(app, host=os.getenv("BIND", "127.0.0.1"), port=8787,
+                access_log=False, proxy_headers=False)

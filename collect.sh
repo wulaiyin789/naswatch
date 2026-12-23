@@ -13,7 +13,24 @@ trap 'rm -f "$tmp"' EXIT
  awk '{print "uptime=" int($1)}' /proc/uptime
  awk '/^MemTotal:/{t=$2}/^MemAvailable:/{a=$2}END{if(t && a)print "memory=" int(100*(t-a)/t) "\nram=" t}' /proc/meminfo
  sample(){ awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9,$5+$6;exit}' /proc/stat; }
+ traffic(){ awk 'NR>2 && $1!="lo:" {r+=$2;t+=$10} END{if(NR>2)printf "%.0f %.0f",r,t}' /proc/net/dev; }
+ if [ -r /proc/net/dev ]; then before=$(traffic); fi
  a=$(sample); sleep 1; b=$(sample)
+ if [ -n "${before:-}" ]; then
+   echo "$before $(traffic)" | awk 'NF==4 && $3>=$1 && $4>=$2 {printf "rx=%.0f\ntx=%.0f\n",$3-$1,$4-$2}'
+ fi
+ # Optional, existing access only. Never grant Docker access just for this task.
+ if [ "${COLLECT_CONTAINERS:-0}" = 1 ] && command -v docker >/dev/null &&
+    inventory=$(docker ps -a --format '{{.Names}},{{.State}},{{.Status}}' 2>/dev/null); then
+   echo containers=ok
+   printf '%s\n' "$inventory" | awk -F, '$1~/^[a-zA-Z0-9_.-]+$/ && $2~/^[a-z]+$/ {
+     split($3,a,/ [(]/); print "container=" $1 "," $2 "," ($2=="running"?a[1]:"")
+   }'
+   if command -v timeout >/dev/null; then
+     timeout 10 docker stats --no-stream --format '{{.Name}},{{.CPUPerc}},{{.MemUsage}}' 2>/dev/null |
+       awk -F, '{split($3,m," / ");print "usage=" $1 "," $2 "," m[1]}'
+   fi
+ fi
  echo "$a $b" | awk '$3>$1 {print "cpu=" int(100*(1-($4-$2)/($3-$1))+.5)}'
  for vol in /volume[0-9]*; do
    [ -d "$vol" ] || continue

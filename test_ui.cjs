@@ -52,6 +52,25 @@ async function click(s) {
   assert.equal(all("details").length, 4);
   await click(all("nav button")[0]);
   assert.equal(all("tbody tr").length, 7);
+  await click(".ranges button");
+  assert.equal(get(".ranges button").getAttribute("aria-pressed"), "true");
+  const metric = get(".history select");
+  metric.value = "network";
+  metric.dispatchEvent(new w.Event("change", { bubbles: true }));
+  await wait();
+  assert.match(get(".readout").textContent, /KiB/);
+  await click(".summary button:last-child");
+  assert.match(doc.body.textContent, /48MiB/);
+  const mode = get("header .mode");
+  mode.value = "black";
+  mode.dispatchEvent(new w.Event("change", { bubbles: true }));
+  await wait();
+  assert.equal(doc.documentElement.className, "dark black");
+  await click(".collapseNav");
+  assert.ok(get("header.compact"));
+  await click("nav button");
+  await click(".attention");
+  assert.equal(get(".tools select").value, "attention");
   console.log("UI interactions passed");
   w.close();
 })().catch((e) => {

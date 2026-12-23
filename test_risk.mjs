@@ -30,3 +30,26 @@ assert.equal(
   false,
 );
 console.log("Branch and port checks passed");
+import { packageEvidence } from "./src/risk.js";
+const pkg = {
+  vendor: [
+    { fixed_versions: { "Synology Photos": "Upgrade to 1.7.0-111 or above." } },
+  ],
+};
+const evidence = (v) =>
+  packageEvidence(pkg, { packages: [["SynologyPhotos", v]] })[0];
+assert.equal(evidence("1.7.0-99").status, "below");
+assert.equal(evidence("1.7.0-111").status, "meets");
+assert.equal(evidence("1.7.0").status, "review");
+assert.equal(evidence("unknown").status, "review");
+assert.equal(packageEvidence(pkg, { packages: [["Photos", "1.2"]] }).length, 0);
+for (const text of [
+  "Affected before 7.2.1-69057-1, except Update 3",
+  "7.2.1-69057-3 or 7.2.1-69057-5",
+  "7.2.1-69057-beta",
+]) {
+  assert.equal(
+    assess({ vendor: [{ fixed_versions: { "DSM 7.2.1": text } }] }, d).status,
+    "review",
+  );
+}

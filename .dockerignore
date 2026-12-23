@@ -1,0 +1,8 @@
+*
+!api.py
+!metrics.py
+!requirements.txt
+!nas_vuln_watch.py
+!entrypoint.py
+!dist/
+!dist/**

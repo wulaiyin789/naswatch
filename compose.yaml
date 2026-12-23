@@ -1,7 +1,9 @@
 # Synology Container Manager > Project > Create (path: /docker/nas-vuln-watch)
 services:
   nas-vuln-watch:
-    build: .
+    build:
+      context: .
+      target: base
     container_name: nas-vuln-watch
     restart: unless-stopped
     user: "${NAS_USER:-1026:100}"            # your DSM user's uid:gid (verify numeric IDs with id)
@@ -36,7 +38,9 @@ services:
     volumes:
       - ./data:/data:ro
       - ./telemetry:/telemetry:ro
+      - ./history:/history
     environment:
+      HISTORY_DIR: /history
       BIND: "0.0.0.0"
       DEVICE_FILE: /telemetry/device.txt
       DASHBOARD_TOKEN: "${DASHBOARD_TOKEN:-}"

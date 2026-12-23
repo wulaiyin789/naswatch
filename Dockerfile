@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS base
 ENV PYTHONUNBUFFERED=1 DATA_DIR=/data
 WORKDIR /app
 COPY nas_vuln_watch.py entrypoint.py /app/
@@ -6,5 +6,10 @@ COPY nas_vuln_watch.py entrypoint.py /app/
 RUN useradd -u 1000 -m app && mkdir /data && chown app /data
 USER app
 ENTRYPOINT ["python", "/app/entrypoint.py"]
-COPY api.py /app/
+FROM base AS dashboard
+USER root
+COPY requirements.txt /app/
+RUN pip install --no-cache-dir -r requirements.txt
+USER app
+COPY api.py metrics.py /app/
 COPY dist/ /app/dist/
