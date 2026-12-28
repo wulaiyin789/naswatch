@@ -6,3 +6,4 @@
 !entrypoint.py
 !dist/
 !dist/**
+!operations.py

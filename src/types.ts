@@ -60,3 +60,38 @@ declare global {
     __sample?: Snapshot;
   }
 }
+export type Incident = {
+  id: number;
+  kind: string;
+  opened: number;
+  closed?: number | null;
+  acknowledged?: number | null;
+};
+export interface Operations {
+  changes?: {
+    stamp: number;
+    kind: string;
+    previous: string;
+    current: string;
+  }[];
+  incidents: Incident[];
+  channels: string[];
+  ai: boolean;
+  deliveries: {
+    incident: number;
+    channel: string;
+    stamp: number;
+    sent: number;
+    attempts: number;
+  }[];
+}
+export interface Snapshot {
+  nodes?: string[];
+  operations?: Operations;
+  backup?: {
+    state: string;
+    last_success?: number;
+    canary_changed?: boolean;
+    mass_changes?: boolean;
+  };
+}

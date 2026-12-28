@@ -4,6 +4,7 @@ type Point = { timestamp: number; [key: string]: number };
 type Series = { points: Point[]; step: number; failed?: boolean };
 type Props = {
   revision: object;
+  node: string;
   t: Translate;
   demo: boolean;
   timestamp?: number;
@@ -37,7 +38,15 @@ function simulated(start: number, end: number, anchor: number): Series {
   }
   return { points, step };
 }
-export function History({ revision, t, demo, timestamp, volumes, zh }: Props) {
+export function History({
+  node,
+  revision,
+  t,
+  demo,
+  timestamp,
+  volumes,
+  zh,
+}: Props) {
   const [hours, range] = useState(24),
     [metric, choose] = useState("cpu"),
     [result, set] = useState<Series>(),
@@ -62,10 +71,18 @@ export function History({ revision, t, demo, timestamp, volumes, zh }: Props) {
       return;
     }
     const controller = new AbortController();
-    fetch("/api/history?start=" + start + "&end=" + end, {
-      headers: { Authorization: "Bearer " + sessionStorage.getItem("token") },
-      signal: controller.signal,
-    })
+    fetch(
+      "/api/history?start=" +
+        start +
+        "&end=" +
+        end +
+        "&node=" +
+        encodeURIComponent(node),
+      {
+        headers: { Authorization: "Bearer " + sessionStorage.getItem("token") },
+        signal: controller.signal,
+      },
+    )
       .then((r) => {
         if (!r.ok) throw Error();
         return r.json();
@@ -79,7 +96,7 @@ export function History({ revision, t, demo, timestamp, volumes, zh }: Props) {
           set({ points: [], step: 1, failed: true });
       });
     return () => controller.abort();
-  }, [start, end, demo, valid, anchor]);
+  }, [start, end, demo, valid, anchor, node]);
   const network = metric === "network";
   const keys = network
     ? ["rx", "tx"]

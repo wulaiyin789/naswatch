@@ -5,3 +5,5 @@ history/
 .DS_Store
 data/*.json
 telemetry/*.txt
+telemetry/*/
+telemetry/backup.json

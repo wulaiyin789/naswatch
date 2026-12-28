@@ -11,5 +11,5 @@ USER root
 COPY requirements.txt /app/
 RUN pip install --no-cache-dir -r requirements.txt
 USER app
-COPY api.py metrics.py /app/
+COPY api.py metrics.py operations.py /app/
 COPY dist/ /app/dist/

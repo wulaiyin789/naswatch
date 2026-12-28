@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc && vite build && node preview.mjs",
-    "test": "node test_risk.mjs && node test_ui.cjs && node test_live.cjs"
+    "test": "node test_risk.mjs && node test_ui.cjs && node test_live.cjs && node test_worker.cjs"
   },
   "dependencies": {
     "react": "19.2.7",

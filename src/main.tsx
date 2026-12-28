@@ -35,7 +35,14 @@ import type { Snapshot, Device, Finding, Advisory, Rule } from "./types";
 import { Boxes, PanelLeft, type LucideIcon } from "lucide-react";
 import { assess, linked, packageEvidence } from "./risk";
 import "./style.css";
+import { Topology, Operations, Dashboard } from "./components/Operations";
+import { Activity, Archive, Bell, Sparkles } from "lucide-react";
 const demo = window.__sample;
+if (!demo && "serviceWorker" in navigator && window.isSecureContext) {
+  navigator.serviceWorker
+    .register("/sw.js")
+    .catch(() => console.warn("Offline interface unavailable"));
+}
 const save = (k: string, v: unknown) => {
   try {
     localStorage.setItem(k, JSON.stringify(v));
@@ -182,7 +189,34 @@ function Ring({
     </div>
   );
 }
-function App() {
+function Root() {
+  const [node, switchTo] = useState("primary");
+  return <App key={node} node={node} switchTo={switchTo} />;
+}
+function App({
+  node,
+  switchTo,
+}: {
+  node: string;
+  switchTo: (n: string) => void;
+}) {
+  const scoped = (key: string) => (node === "primary" ? key : key + "." + node);
+  const sample =
+    demo && node !== "primary"
+      ? {
+          ...demo,
+          device: demo.device
+            ? { ...demo.device, cpu: 32, containers: [], buildnumber: 69058 }
+            : null,
+          backup: { state: "unknown" },
+          operations: {
+            incidents: [],
+            deliveries: [],
+            channels: [],
+            ai: false,
+          },
+        }
+      : demo;
   const [zh, lang] = useState(read("zh", false)),
     [mode, theme] = useState(
       read<string>("theme", read("dark", true) ? "dark" : "light"),
@@ -192,7 +226,7 @@ function App() {
       window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true,
     ),
     [page, go] = useState(0),
-    [data, set] = useState<Snapshot | null | undefined>(demo),
+    [data, set] = useState<Snapshot | null | undefined>(sample),
     [err, error] = useState(""),
     [busy, load] = useState(false),
     [filter, setFilter] = useState("all"),
@@ -202,7 +236,9 @@ function App() {
       "published",
     ),
     [oldestFirst, setOldestFirst] = useState(false),
-    [rules, change] = useState(read<Rule[]>(demo ? "demoRules" : "rules", [])),
+    [rules, change] = useState(
+      read<Rule[]>(scoped(demo ? "demoRules" : "rules"), []),
+    ),
     [searchPkg, findPkg] = useState(""),
     [notice, say] = useState(""),
     [limit, more] = useState(20);
@@ -216,6 +252,10 @@ function App() {
     [Network, t("Exposure", "對外曝露")],
     [Database, t("Sources", "資料來源")],
     [Boxes, t("Containers", "容器")],
+    [Activity, t("Incidents", "事件")],
+    [Archive, t("Backups", "備份")],
+    [Bell, t("Notifications", "通知")],
+    [Sparkles, t("Assistant", "助理")],
   ];
   const labels: Record<string, string> = {
     below: t("Below fix", "低於修補版本"),
@@ -259,14 +299,23 @@ function App() {
     }
     load(true);
     try {
-      const res = await fetch("/api/status", {
-        headers: { Authorization: "Bearer " + token },
-        signal: AbortSignal.timeout(9000),
-      });
+      const res = await fetch(
+        node === "primary"
+          ? "/api/status"
+          : "/api/status?node=" + encodeURIComponent(node),
+        {
+          headers: { Authorization: "Bearer " + token },
+          signal: AbortSignal.timeout(9000),
+        },
+      );
       if (res.status === 401) {
         sessionStorage.removeItem("token");
         set(null);
         error("invalid");
+        return;
+      }
+      if (res.status === 404 && node !== "primary") {
+        switchTo("primary");
         return;
       }
       if (!res.ok) throw Error();
@@ -335,14 +384,16 @@ function App() {
   }, [data, sel]);
   function saveRules(next: Rule[]) {
     change(next);
-    save(demo ? "demoRules" : "rules", next);
+    save(scoped(demo ? "demoRules" : "rules"), next);
   }
   const [manual, manualSet] = useState(
     read<Pick<
       Device,
       "productversion" | "buildnumber" | "smallfixnumber"
-    > | null>("manualBuild", null),
+    > | null>(scoped("manualBuild"), null),
   );
+  const openCount =
+    data?.operations?.incidents.filter((e) => !e.closed).length ?? 0;
   const auto = data?.device;
   const useManual =
     !demo &&
@@ -552,6 +603,7 @@ function App() {
           JSON.stringify(
             {
               ...data,
+              node,
               manualBuild: useManual ? manual : null,
               rules,
               filtered: displayed.map((x) => ({
@@ -682,6 +734,20 @@ function App() {
       </header>
       <main className="wrap">
         <div className="title">
+          {data.nodes && data.nodes.length > 1 && (
+            <select
+              className="deviceSelect"
+              aria-label={t("NAS device", "NAS 裝置")}
+              value={node}
+              onChange={(e) => switchTo(e.target.value)}
+            >
+              {data.nodes.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          )}
           <div>
             <h1>
               {page === 0 ? t("Security overview", "安全總覽") : pages[page][1]}
@@ -763,49 +829,140 @@ function App() {
                 <span>{t("Review", "核對")} →</span>
               </button>
             )}
-            <div className="summary">
-              {[
-                ...metrics.map(([Icon, label, value]) => ({
-                  Icon,
-                  label,
-                  value: value == null ? "—" : value + "%",
-                  pct: value,
-                  target: 2,
-                })),
-                {
-                  Icon: Boxes,
-                  label: t("Containers", "容器"),
-                  value: containers ? running + " / " + containers.length : "—",
-                  pct: containers?.length
-                    ? (100 * running!) / containers.length
-                    : null,
-                  target: 5,
-                },
-              ].map(({ Icon, label, value, pct, target }) => (
-                <button key={label} onClick={() => nav(target)}>
-                  <span>
-                    <Icon />
-                    {label}
-                  </span>
-                  <strong>{value}</strong>
-                  <div className="track">
-                    <i
-                      style={{
-                        width: (pct ?? 0) + "%",
-                        background:
-                          target === 5 && pct != null && pct < 100
-                            ? "var(--orange)"
-                            : undefined,
-                      }}
-                    />
+            {openCount > 0 && (
+              <button className="incidentLink" onClick={() => nav(6)}>
+                <Activity />
+                {openCount}{" "}
+                {t(
+                  openCount === 1 ? "open incident" : "open incidents",
+                  "項未結案事件",
+                )}{" "}
+                <ChevronRight />
+              </button>
+            )}
+            <Dashboard t={t} storage={scoped("layout")}>
+              {{
+                summary: (
+                  <div className="summary">
+                    {[
+                      ...metrics.map(([Icon, label, value]) => ({
+                        Icon,
+                        label,
+                        value: value == null ? "—" : value + "%",
+                        pct: value,
+                        target: 2,
+                      })),
+                      {
+                        Icon: Boxes,
+                        label: t("Containers", "容器"),
+                        value: containers
+                          ? running + " / " + containers.length
+                          : "—",
+                        pct: containers?.length
+                          ? (100 * running!) / containers.length
+                          : null,
+                        target: 5,
+                      },
+                    ].map(({ Icon, label, value, pct, target }) => (
+                      <button key={label} onClick={() => nav(target)}>
+                        <span>
+                          <Icon />
+                          {label}
+                        </span>
+                        <strong>{value}</strong>
+                        <div className="track">
+                          <i
+                            style={{
+                              width: (pct ?? 0) + "%",
+                              background:
+                                target === 5 && pct != null && pct < 100
+                                  ? "var(--orange)"
+                                  : undefined,
+                            }}
+                          />
+                        </div>
+                      </button>
+                    ))}
                   </div>
-                </button>
-              ))}
-            </div>
+                ),
+                history: (
+                  <History
+                    node={node}
+                    revision={data}
+                    demo={!!demo}
+                    timestamp={auto?.timestamp}
+                    volumes={auto?.volumes || []}
+                    zh={zh}
+                    t={t}
+                  />
+                ),
+                risk: (
+                  <div className="cards">
+                    {device}
+                    <section>
+                      <div className="flex items-center justify-between">
+                        <h2>{t("Risk breakdown", "風險分布")}</h2>
+                        <button
+                          className="textbtn"
+                          onClick={() => nav(1, "urgent")}
+                        >
+                          {count[0] + count[1]} {t("urgent", "緊急項目")}
+                          <ArrowUpRight />
+                        </button>
+                      </div>
+                      <div className="breakdown">
+                        <Ring
+                          counts={count}
+                          total={rows.length}
+                          label={t("Candidates", "候選漏洞")}
+                        />
+                        <div className="legend">
+                          {count.map((n, i) => (
+                            <button key={i} onClick={() => nav(1, "P" + i)}>
+                              <i style={{ background: colors[i] }} />P{i}
+                              <span>{priorities[i]}</span>
+                              <strong>{n}</strong>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                ),
+                exposure: (
+                  <button className="exposureBar" onClick={() => nav(3)}>
+                    <Network />
+                    <b>{t("Port forwarding", "連接埠轉送")}</b>
+                    <span>
+                      {rules.length
+                        ? t(
+                            rules.filter((x) => linked(x, d)).length +
+                              " socket matches · " +
+                              rules.length +
+                              " rules",
+                            rules.length +
+                              " 條規則 · " +
+                              rules.filter((x) => linked(x, d)).length +
+                              " 個相符通訊埠",
+                          )
+                        : t("No rules recorded", "尚未記錄規則")}
+                    </span>
+                    <span className="ml-auto">
+                      {t(
+                        "Internet reachability unverified",
+                        "尚未驗證對外連線",
+                      )}
+                    </span>
+                    <ChevronRight />
+                  </button>
+                ),
+              }}
+            </Dashboard>
           </>
         )}
-        {(page === 0 || page === 2) && (
+        {page === 2 && (
           <History
+            node={node}
             revision={data}
             demo={!!demo}
             timestamp={auto?.timestamp}
@@ -815,59 +972,16 @@ function App() {
           />
         )}
         {page === 5 && <Containers items={containers} t={t} />}
-        {page === 0 && (
-          <div className="cards">
-            {device}
-            <section>
-              <div className="flex items-center justify-between">
-                <h2>{t("Risk breakdown", "風險分布")}</h2>
-                <button className="textbtn" onClick={() => nav(1, "urgent")}>
-                  {count[0] + count[1]} {t("urgent", "緊急項目")}
-                  <ArrowUpRight />
-                </button>
-              </div>
-              <div className="breakdown">
-                <Ring
-                  counts={count}
-                  total={rows.length}
-                  label={t("Candidates", "候選漏洞")}
-                />
-                <div className="legend">
-                  {count.map((n, i) => (
-                    <button key={i} onClick={() => nav(1, "P" + i)}>
-                      <i style={{ background: colors[i] }} />P{i}
-                      <span>{priorities[i]}</span>
-                      <strong>{n}</strong>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
-        {page === 0 && (
-          <button className="exposureBar" onClick={() => nav(3)}>
-            <Network />
-            <b>{t("Port forwarding", "連接埠轉送")}</b>
-            <span>
-              {rules.length
-                ? t(
-                    rules.filter((x) => linked(x, d)).length +
-                      " socket matches · " +
-                      rules.length +
-                      " rules",
-                    rules.length +
-                      " 條規則 · " +
-                      rules.filter((x) => linked(x, d)).length +
-                      " 個相符通訊埠",
-                  )
-                : t("No rules recorded", "尚未記錄規則")}
-            </span>
-            <span className="ml-auto">
-              {t("Internet reachability unverified", "尚未驗證對外連線")}
-            </span>
-            <ChevronRight />
-          </button>
+        {page >= 6 && (
+          <Operations
+            page={page}
+            node={node}
+            demo={!!demo}
+            zh={zh}
+            t={t}
+            data={data}
+            refresh={() => refresh()}
+          />
         )}
         {page <= 1 && (
           <section className="tablecard">
@@ -1109,7 +1223,7 @@ function App() {
                         buildnumber: Number(f.build.value),
                         smallfixnumber: Number(f.update.value),
                       };
-                      save("manualBuild", obj);
+                      save(scoped("manualBuild"), obj);
                       manualSet(obj);
                       flash(t("Build saved", "已儲存版本"));
                     }}
@@ -1158,7 +1272,7 @@ function App() {
                         type="button"
                         onClick={() => {
                           manualSet(null);
-                          save("manualBuild", null);
+                          save(scoped("manualBuild"), null);
                         }}
                       >
                         {t("Clear", "清除")}
@@ -1212,6 +1326,7 @@ function App() {
         )}
         {page === 3 && (
           <>
+            <Topology rules={rules} device={auto} t={t} />
             <section>
               <h2>ASUS RT-AX86U Pro · {t("Port forwarding", "連接埠轉送")}</h2>
               <p>
@@ -1523,4 +1638,4 @@ function App() {
     </>
   );
 }
-createRoot(document.querySelector("#root")!).render(<App />);
+createRoot(document.querySelector("#root")!).render(<Root />);

@@ -1015,3 +1015,134 @@ nav button.active {
     flex-wrap: wrap;
   }
 }
+.layoutTools {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
+}
+.layoutTools button,
+.incidentLink {
+  font-size: 13px;
+  height: 34px;
+}
+.incidentLink {
+  float: left;
+  color: var(--orange);
+  max-width: 54%;
+  white-space: normal;
+}
+.map {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin: 20px 0;
+}
+.map button {
+  position: relative;
+  justify-content: center;
+  flex-direction: column;
+  height: auto;
+  white-space: normal;
+  background: var(--sub);
+  padding: 18px 6px;
+}
+.map button[aria-pressed="true"] {
+  color: var(--mint);
+  border-color: var(--mint);
+}
+.map button + button:before {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: 21px;
+  border-top: 1px dashed var(--muted);
+}
+.map strong {
+  font-size: 22px;
+}
+.inventory {
+  max-height: 230px;
+  overflow: auto;
+  margin-top: 12px;
+}
+.inventory > div {
+  padding: 9px 12px;
+  background: var(--sub);
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.incident,
+.editor > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.incident {
+  justify-content: space-between;
+}
+.incident small {
+  display: block;
+  margin-top: 4px;
+}
+.editor label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+}
+.editor input {
+  height: 17px;
+  width: 17px;
+  accent-color: var(--mint);
+}
+.editor > div {
+  cursor: grab;
+}
+.editor > button {
+  margin-top: 16px;
+}
+.deviceSelect {
+  max-width: 155px;
+  margin-bottom: 8px;
+}
+@media (min-width: 1100px) {
+  header nav {
+    flex-shrink: 0;
+    gap: 3px;
+  }
+  header nav button {
+    height: 40px;
+  }
+}
+@media (max-width: 1099px) {
+  nav button {
+    flex-shrink: 0;
+  }
+  .title {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 650px) {
+  .map {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .map button + button:before {
+    display: none;
+  }
+  .editor > div {
+    gap: 5px;
+  }
+  .incidentLink {
+    float: none;
+    max-width: 100%;
+    margin-bottom: 10px;
+  }
+  .layoutTools {
+    justify-content: start;
+  }
+}

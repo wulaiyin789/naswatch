@@ -67,5 +67,33 @@
   },
   "interval": 6,
   "errors": [],
-  "preview": true
+  "preview": true,
+  "nodes": [
+    "primary",
+    "studio"
+  ],
+  "backup": {
+    "state": "late",
+    "last_success": 1797384459,
+    "canary_changed": false,
+    "mass_changes": false
+  },
+  "operations": {
+    "channels": [],
+    "ai": false,
+    "deliveries": [],
+    "incidents": [
+      {
+        "id": 2,
+        "kind": "late",
+        "opened": 1797557259
+      },
+      {
+        "id": 1,
+        "kind": "telemetry",
+        "opened": 1797481459,
+        "closed": 1797482659
+      }
+    ]
+  }
 }

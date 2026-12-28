@@ -28,6 +28,35 @@ async function click(s) {
 (async () => {
   await wait();
   assert.equal(all("tbody tr").length, 7);
+  await click(".layoutTools button");
+  await click(".editor>div:first-child button:last-child");
+  assert.equal(get("[data-widget]").dataset.widget, "history");
+  await click(".editor input");
+  assert.ok(!get(".history"));
+  await click(".editor>button");
+  assert.ok(get(".history"));
+  await click(".layoutTools button");
+  await click(".incidentLink");
+  assert.equal(all(".incident").length, 2);
+  await click(".incident button");
+  assert.match(doc.body.textContent, /Acknowledged/);
+  await click(all("nav button")[7]);
+  assert.match(doc.body.textContent, /Backup overdue/);
+  await click(all("nav button")[8]);
+  assert.match(doc.body.textContent, /No deliveries yet/);
+  await click(all("nav button")[9]);
+  assert.match(doc.body.textContent, /AI is off/);
+  function switchDevice(value) {
+    const selector = get(".deviceSelect");
+    selector.value = value;
+    selector.dispatchEvent(new w.Event("change", { bubbles: true }));
+    return wait();
+  }
+  await switchDevice("studio");
+  assert.match(get(".summary").textContent, /32%/);
+  assert.ok(!get(".incidentLink"));
+  await switchDevice("primary");
+  assert.match(get(".summary").textContent, /18%/);
   await click("button.cve");
   assert.ok(get("dialog").textContent.includes("CVE-2024-10441"));
   await click("dialog button");
@@ -46,6 +75,8 @@ async function click(s) {
   form.elements.outside.value = "12345";
   await click("form button");
   assert.ok(get(".rule").textContent.includes("可能對外曝露"));
+  await click(".map button:nth-child(2)");
+  assert.match(get(".inventory").textContent, /12345 → 5001/);
   await click(".rule button");
   assert.equal(all(".rule").length, 0);
   await click(all("nav button")[4]);

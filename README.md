@@ -57,6 +57,59 @@ Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on that Mac and enter the da
 
 8. 歷史資料儲存於 history/metrics.sqlite3。保留約 30 天詳細記錄及最長 365 天的每小時平均值。網絡流量包含虛擬介面，可能重複計算。容器收集預設關閉。只有排程帳戶已有 Docker 權限時，才可在排程指令前加入 `COLLECT_CONTAINERS=1`。請勿為此提升權限。匯出檔也會包含容器名稱及數據。
 
+## Monitoring and incident response
+
+Try `yarn dev` with the simulated **primary** and **studio** devices. For production, keep the existing .env, telemetry, data and history folders, copy the updated project including dist, and rebuild the dashboard with `docker compose up -d --build dashboard`. The dashboard adds tables to its SQLite database automatically. Back up history with the dashboard stopped before upgrading. No additional channels or AI integrations are enabled by default.
+
+- **Overview → Edit layout** lets you show, hide, drag or move four widgets with arrows. Preferences, manual DSM versions and forwarding rules are separate per device in the current browser.
+- **Exposure → Network map** shows the forwarding, socket and container records available locally. Select a stage for details. Dotted lines indicate review order only. There is no automatic container-to-port mapping or public connectivity check.
+- **Incidents** records missing or stale telemetry (15 minutes), 90% volume usage, dead or restarting containers, backup errors and change indicators. Each category opens once per device and closes when a later observation clears it. Acknowledging updates local history and stops pending retries. It does not repair the underlying problem. Device changes track the DSM build and running container count. Closed records and changes are retained for 90 days. The dashboard shows the latest 200 incidents, 50 changes and 50 deliveries.
+- **Backups** reads telemetry/backup.json. Without a job report, the last backup is unknown. NASwatch does not start backups or restore files. Confirm usable recovery with a separate restore test.
+
+### Reporting backup outcomes
+
+Run the included Python 3 helper from a trusted backup completion hook with the actual job result. Choose only the matching command. Running the success command manually will report a successful backup even if no backup ran.
+
+```sh
+python3 /volume1/docker/naswatch/backup_status.py ok
+python3 /volume1/docker/naswatch/backup_status.py failed
+```
+
+Use the actual install path. The helper preserves the last success timestamp on failure. Optionally add `--canary REFERENCE LIVE` to compare a small trusted reference with a monitored copy, and `--changes COUNT --threshold 1000` for a changed-file count reported by the backup software. Missing or different live files raise a canary warning. Counts at or above the threshold raise a bulk change warning. These are signals for investigation. They cannot establish whether ransomware is present.
+
+A job can instead atomically replace telemetry/backup.json with the same schema. Set last_success to the actual Unix timestamp in seconds, or null for a failure without a previous success. Omit unmeasured indicators. The default maximum age is 48 hours, configurable with BACKUP_MAX_HOURS.
+
+```json
+{"state":"failed","last_success":null,"canary_changed":true}
+```
+
+### Optional integrations
+
+Set desired values in the deployment .env only and recreate the dashboard after changes. The existing watcher WEBHOOK_URL is independent and continues to handle urgent CVE alerts.
+
+| Feature | Configuration |
+| --- | --- |
+| n8n | N8N_WEBHOOK with an HTTPS production webhook URL accepting JSON fields device, kind, incident and opened |
+| Telegram | TELEGRAM_TOKEN and TELEGRAM_CHAT for a bot and chat you control |
+| Email | SMTP_HOST, SMTP_PORT (default 465, implicit TLS), SMTP_FROM, SMTP_TO and optionally SMTP_USER and SMTP_PASSWORD |
+| AI briefing | AI_CHAT_URL with a full HTTPS chat-completions-compatible endpoint, AI_MODEL and optionally AI_KEY |
+
+New incidents queue one message per configured channel. Failed requests retry after at least five minutes, up to three attempts total. Acknowledged and recovered incidents stop retrying. Notification payloads include the device alias, incident type and ID. Use the alias and ID together for deduplication. The **Assistant** only requests a briefing when clicked. It sends open incident category names and the language preference, without telemetry, CVE descriptions or device names. It displays plain text and cannot execute actions. Verify recommendations independently.
+
+### Multiple devices and mobile installation
+
+Set `NAS_NODES=studio,office` for additional devices (up to seven aliases with letters, digits, underscores or hyphens). Use unique names. The primary device keeps telemetry/device.txt. Use an existing trusted sync process to deliver each other collector snapshot to telemetry/studio/device.txt or telemetry/office/device.txt, with an optional backup.json alongside each. Replace files atomically. The dashboard never connects to the other NAS devices. All devices share the same advisory feed and dashboard token. Metrics and incident history use separate SQLite files under history. Private JSON exports include the selected device's incident and delivery history.
+
+The installed dashboard includes a manifest, icons and service worker. On a trusted HTTPS origin or local loopback, use the browser's install or Add to Home Screen option if available. Only static application files are cached. Live monitoring, acknowledgements and AI require connectivity. Close all app tabs and reopen after upgrading to activate the new shell. The standalone preview and Vite sample do not register a worker.
+
+### 繁體中文快速指南
+
+- 在「總覽 → 編輯版面」拖曳或用箭頭調整小工具。於「對外曝露」點選網絡拓撲各項查看本機記錄。相符的通訊埠不代表可以從公網連線。
+- 「事件」列出警示和裝置變動。確認事件會停止待處理的通知重試，問題消失後才會結案。歷史資料儲存於各裝置的 SQLite 資料庫。
+- 「備份」讀取 telemetry/backup.json。只可於備份工作完成後按實際結果執行 backup_status.py。沒有資料時顯示未知。檔案異常僅供調查，請另外測試還原。
+- 於 .env 設定通知或 AI，然後重建面板。預設不啟用。額外裝置用 NAS_NODES 設定，並自行同步每台裝置的快照至對應子目錄。所有裝置共用登入憑證與漏洞報告。
+- 在受信任的 HTTPS 網址可使用瀏覽器的「加入主畫面」。離線只保留介面，監控資料需連線取得。
+
 ## Local preview
 
 Run `yarn install` once on a fresh checkout, then `yarn dev`. Open the local URL printed by Vite (usually http://127.0.0.1:5173). The development server uses the same sample report and simulated device as the offline preview. No NAS, Python server or token is needed. Save frontend changes to refresh the page. Press Ctrl+C to stop.
@@ -66,11 +119,5 @@ Run `yarn install` once on a fresh checkout, then `yarn dev`. Open the local URL
 React + TypeScript + Tailwind CSS + Vite, FastAPI and SQLite. Install Python dependencies in a virtual environment with `python3 -m pip install -r requirements.txt httpx`. Production assets are in dist. With Node 22.12+ run `npm install`, `npm run build` and `npm test`. The build regenerates the standalone preview from preview.json and report.sample. Its interaction test uses that file. The login and manual build test uses dist and a mocked API. Run `python3 -m unittest -v` with Python 3.10+. The sample report is never copied into the image. Running `python3 api.py` outside Docker requires DASHBOARD_TOKEN in the environment. No .env is read directly by Python.
 
 ## .env.example
-```.env
-NAS_USER=1026:100
-DSM_VERSION=
-INTERVAL_HOURS=6
-DASHBOARD_TOKEN=
-WEBHOOK_URL=
-NVD_API_KEY=
-```
+
+See [.env.example](.env.example) for the full configuration template.
